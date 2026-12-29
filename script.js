@@ -1,28 +1,15 @@
-import { db, collection, getDocs } from "./firebase.js";
-let P = [];
-async function loadProducts() {
-  try {
-    const snap = await getDocs(collection(db, "products"));
 
-    P = snap.docs.map(d => ({
-      id: d.id,
-      ...d.data()
-    }));
+import {
+  db,
+  collection,
+  getDocs
+} from "./firebase.js";
 
-    P = P.map(p => [
-      p.name,
-      Number(p.price),
-      p.image
-    ]);
+// ===================================
+// 1. DEFAULT PRODUCTS
+// ===================================
 
-    products("featured", 4);
-    products("allproducts");
-    render();
-
-  } catch (error) {
-    console.error("Firebase error:", error);
-  }
-}
+let P = [
   ['Amber Chain Tote', 2000, 'amber-chain-tote.jpg'],
   ['Burgundy Bloom Tote', 2000, 'burgundy-floral-tote.jpg'],
   ['Monochrome Icon Tote', 2000, 'monochrome-classic-tote.jpg'],
@@ -32,54 +19,111 @@ async function loadProducts() {
   ['Golden Girl Art Tote', 2500, 'golden-girl-art-tote.jpg']
 ];
 
-let C = JSON.parse(localStorage.getItem('amraCart') || '[]');
+// ===================================
+// 2. CART
+// ===================================
 
-const m = n => 'Rs. ' + n.toLocaleString('en-PK');
+let C = [];
 
+try {
+  C = JSON.parse(localStorage.getItem('amraCart') || '[]');
+  if (!Array.isArray(C)) C = [];
+} catch {
+  C = [];
+}
 
-// PRODUCTS SHOW KARNE KE LIYE
+const m = n => 'Rs. ' + Number(n).toLocaleString('en-PK');
+
+const deliveryCharge = 250;
+
+// ===================================
+// 3. LOAD FIREBASE PRODUCTS
+// ===================================
+
+async function loadProducts() {
+  try {
+    const snap = await getDocs(collection(db, "products"));
+
+    if (!snap.empty) {
+      P = snap.docs.map(d => {
+        const data = d.data();
+
+        return [
+          data.name,
+          Number(data.price),
+          data.image
+        ];
+      }).filter(p =>
+        p[0] && Number.isFinite(p[1]) && p[2]
+      );
+    }
+
+  } catch (error) {
+    console.error("Firebase error:", error);
+    console.log("Using default products.");
+  }
+
+  products('featured', 4);
+  products('shop');
+  products('allproducts');
+
+  render();
+}
+
+// ===================================
+// 4. DISPLAY PRODUCTS
+// ===================================
+
 function products(id, limit) {
-  let e = document.getElementById(id);
+  const e = document.getElementById(id);
 
   if (!e) return;
 
   e.innerHTML = P.slice(0, limit || P.length)
     .map((p, i) => `
-    
-    <div class="product">
+      <div class="product">
 
-      <img src="${p[2]}" alt="${p[0]}">
+        <img
+          src="${p[2]}"
+          alt="${p[0]}"
+          onerror="this.style.display='none'"
+        >
 
-      <div class="pi">
+        <div class="pi">
 
-        <div class="pt">
-          <b>${p[0]}</b>
-          <span class="price">${m(p[1])}</span>
+          <div class="pt">
+            <b>${p[0]}</b>
+            <span class="price">${m(p[1])}</span>
+          </div>
+
+          <button
+            class="buy-now"
+            onclick="buyNow(${i})">
+            Buy Now
+          </button>
+
+          <button
+            class="add-cart"
+            onclick="add(${i})">
+            Add to Cart
+          </button>
+
         </div>
-
-        <button class="buy-now" onclick="buyNow(${i})">
-          Buy Now
-        </button>
-
-        <button class="add-cart" onclick="add(${i})">
-          Add to Cart
-        </button>
-
       </div>
-
-    </div>
-
-  `).join('');
+    `).join('');
 }
 
+// ===================================
+// 5. ADD TO CART
+// ===================================
 
-// ADD TO CART
 function add(i) {
+  if (!P[i]) return;
 
-  let x = C.find(x => x.i == i);
+  let item = C.find(x => x.i === i);
 
-  if (x) {
-    x.q++;
+  if (item) {
+    item.q++;
   } else {
     C.push({
       i: i,
@@ -88,319 +132,328 @@ function add(i) {
   }
 
   save();
-
-  // ADD TO CART KE BAAD SIDE CART OPEN HOGA
   openCart();
-
-  toast('Added to cart');
+  toast('Added to cart!');
 }
 
+// ===================================
+// 6. BUY NOW
+// ===================================
 
-// BUY NOW
 function buyNow(i) {
+  if (!P[i]) return;
 
-  // Selected product ko direct order ke liye cart mein rakho
-  C = [
-    {
-      i: i,
-      q: 1
-    }
-  ];
+  C = [{
+    i: i,
+    q: 1
+  }];
 
   save();
-
-  // Direct order form open hoga
   order();
 }
 
+// ===================================
+// 7. SAVE CART
+// ===================================
 
-// CART SAVE
 function save() {
-  localStorage.setItem('amraCart', JSON.stringify(C));
+  localStorage.setItem(
+    'amraCart',
+    JSON.stringify(C)
+  );
+
   render();
 }
 
+// ===================================
+// 8. RENDER CART
+// ===================================
 
-// CART RENDER
 function render() {
 
-  let items = C.map(x => ({
-    ...x,
-    p: P[x.i]
-  }));
+  C = C.filter(x =>
+    P[x.i] &&
+    Number.isInteger(x.q) &&
+    x.q > 0
+  );
 
-  let n = items.reduce(
+  let count = C.reduce(
     (s, x) => s + x.q,
     0
   );
 
-  let sub = items.reduce(
-    (s, x) => s + x.q * x.p[1],
+  let subtotal = C.reduce(
+    (s, x) => s + P[x.i][1] * x.q,
     0
   );
 
-  // Flat delivery
-  let del = items.length ? 250 : 0;
+  let delivery = C.length ? deliveryCharge : 0;
 
+  document.querySelectorAll('.badge').forEach(x => {
+    x.textContent = count;
+  });
 
-  // CART BADGE
-  document
-    .querySelectorAll('.badge')
-    .forEach(x => x.textContent = n);
-
-
-  // CART ITEMS
-  let e = document.getElementById('items');
+  const e = document.getElementById('items');
 
   if (e) {
-
-    e.innerHTML = items.length
-
-      ? items.map(x => `
-
+    e.innerHTML = C.length
+      ? C.map(x => `
         <div class="item">
 
-          <img src="${x.p[2]}" alt="${x.p[0]}">
+          <img
+            src="${P[x.i][2]}"
+            alt="${P[x.i][0]}"
+          >
 
           <div>
-
-            <b>${x.p[0]}</b>
-
-            <br>
-
-            <small>
-              ${m(x.p[1])}
-            </small>
+            <b>${P[x.i][0]}</b>
 
             <br>
 
-            <button onclick="qty(${x.i}, -1)">
-              −
-            </button>
+            <small>${m(P[x.i][1])}</small>
+
+            <br>
+
+            <button onclick="qty(${x.i}, -1)">−</button>
 
             ${x.q}
 
-            <button onclick="qty(${x.i}, 1)">
-              +
-            </button>
-
+            <button onclick="qty(${x.i}, 1)">+</button>
           </div>
 
-          <b>
-            ${m(x.q * x.p[1])}
-          </b>
+          <b>${m(P[x.i][1] * x.q)}</b>
 
         </div>
-
       `).join('')
-
       : '<p class="muted">Your cart is empty.</p>';
   }
 
+  const values = {
+    sub: subtotal,
+    del: delivery,
+    total: subtotal + delivery
+  };
 
-  // TOTALS
-  ['sub', 'del', 'total'].forEach(id => {
+  Object.keys(values).forEach(id => {
+    const el = document.getElementById(id);
 
-    let x = document.getElementById(id);
-
-    if (x) {
-
-      if (id == 'sub') {
-        x.textContent = m(sub);
-      }
-
-      else if (id == 'del') {
-        x.textContent = m(del);
-      }
-
-      else {
-        x.textContent = m(sub + del);
-      }
-
+    if (el) {
+      el.textContent = m(values[id]);
     }
-
   });
-
 }
 
+// ===================================
+// 9. CHANGE QUANTITY
+// ===================================
 
-// QUANTITY CHANGE
 function qty(i, d) {
 
-  let x = C.find(x => x.i == i);
+  const item = C.find(x => x.i === i);
 
-  if (!x) return;
+  if (!item) return;
 
-  x.q += d;
+  item.q += d;
 
-  if (x.q <= 0) {
-    C = C.filter(x => x.i != i);
+  if (item.q <= 0) {
+    C = C.filter(x => x.i !== i);
   }
 
   save();
 }
 
+// ===================================
+// 10. OPEN CART
+// ===================================
 
-// OPEN CART
 function openCart() {
 
-  document
-    .getElementById('drawer')
-    .classList.add('open');
+  const drawer = document.getElementById('drawer');
+  const overlay = document.getElementById('overlay');
 
-  document
-    .getElementById('overlay')
-    .classList.add('show');
+  if (drawer) drawer.classList.add('open');
 
+  if (overlay) overlay.classList.add('show');
+
+  render();
 }
 
+// ===================================
+// 11. CLOSE CART
+// ===================================
 
-// CLOSE CART
 function closeCart() {
 
-  document
-    .getElementById('drawer')
-    .classList.remove('open');
+  const drawer = document.getElementById('drawer');
+  const overlay = document.getElementById('overlay');
 
-  document
-    .getElementById('overlay')
-    .classList.remove('show');
+  if (drawer) drawer.classList.remove('open');
 
+  if (overlay) overlay.classList.remove('show');
 }
 
+// ===================================
+// 12. ORDER FORM
+// ===================================
 
-// ORDER FORM
 function order() {
 
   if (!C.length) {
-    return toast('Your cart is empty');
+    toast('Your cart is empty!');
+    return;
   }
 
+  const modal = document.getElementById('modal');
+
+  if (!modal) {
+    toast('Checkout is not available on this page.');
+    return;
+  }
 
   closeCart();
 
+  let details = C.map(x =>
+    `${P[x.i][0]} x ${x.q} = ${m(P[x.i][1] * x.q)}`
+  ).join('\n');
 
-  document
-    .getElementById('modal')
-    .classList.add('show');
-
-
-  let text = C
-    .map(
-      x => `${P[x.i][0]} x ${x.q} = ${m(P[x.i][1] * x.q)}`
-    )
-    .join('\n');
-
-
-  document
-    .getElementById('details')
-    .value = text;
-
-
-  let sub = C.reduce(
+  let subtotal = C.reduce(
     (s, x) => s + P[x.i][1] * x.q,
     0
   );
 
+  const detailInput = document.getElementById('details');
+  const totalInput = document.getElementById('ototal');
 
-  document
-    .getElementById('ototal')
-    .value = m(sub + 250);
+  if (detailInput) detailInput.value = details;
 
+  if (totalInput) {
+    totalInput.value = m(subtotal + deliveryCharge);
+  }
+
+  modal.classList.add('show');
 }
 
+// ===================================
+// 13. CLOSE MODAL
+// ===================================
 
-// CLOSE ORDER FORM
 function closeModal() {
 
-  document
-    .getElementById('modal')
-    .classList.remove('show');
+  const modal = document.getElementById('modal');
 
+  if (modal) modal.classList.remove('show');
 }
 
+// ===================================
+// 14. TOAST MESSAGE
+// ===================================
 
-// TOAST MESSAGE
-function toast(t) {
+let toastTimer;
 
-  let e = document.getElementById('toast');
+function toast(message) {
 
-  e.textContent = t;
+  const e = document.getElementById('toast');
 
+  if (!e) return;
+
+  e.textContent = message;
   e.classList.add('show');
 
-  setTimeout(() => {
-    e.classList.remove('show');
-  }, 1800);
+  clearTimeout(toastTimer);
 
+  toastTimer = setTimeout(() => {
+    e.classList.remove('show');
+  }, 2000);
 }
 
+// ===================================
+// 15. CHECKOUT SUBMISSION
+// ===================================
 
-// WEBSITE LOAD
-document.addEventListener(
-  'DOMContentLoaded',
-  () => {
+function setupForm() {
 
-    render();
+  const f = document.getElementById('form');
 
+  if (!f) return;
 
-    let f = document.getElementById('form');
+  f.addEventListener('submit', async e => {
 
+    e.preventDefault();
 
-    if (f) {
-
-      f.onsubmit = async e => {
-
-        e.preventDefault();
-
-
-        try {
-
-          let r = await fetch(
-            f.action,
-            {
-              method: 'POST',
-              body: new FormData(f),
-
-              headers: {
-                Accept: 'application/json'
-              }
-            }
-          );
-
-
-          if (!r.ok) {
-            throw 0;
-          }
-
-
-          // ORDER KE BAAD CART EMPTY
-          C = [];
-
-          save();
-
-
-          f.innerHTML = `
-            <h2>Order Received! ✓</h2>
-            <p>
-              Your order has been sent to AMRA
-              for confirmation.
-            </p>
-          `;
-
-        }
-
-        catch {
-
-          toast(
-            'Could not send order. Try again.'
-          );
-
-        }
-
-      };
-
+    if (!C.length) {
+      toast('Your cart is empty!');
+      return;
     }
 
-  }
-);
+    const button = f.querySelector('[type="submit"]');
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Sending Order...';
+    }
+
+    try {
+
+      const response = await fetch(f.action, {
+        method: 'POST',
+        body: new FormData(f),
+        headers: {
+          Accept: 'application/json'
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error('Order submission failed');
+      }
+
+      C = [];
+      save();
+
+      f.innerHTML = `
+        <h2>Order Received! ✓</h2>
+        <p>Your order has been sent to AMRA.</p>
+        <p>We will contact you for confirmation.</p>
+      `;
+
+    } catch (error) {
+
+      console.error(error);
+
+      toast('Could not send order. Try again.');
+
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Send Order';
+      }
+    }
+  });
+}
+
+// ===================================
+// 16. INITIALIZE WEBSITE
+// ===================================
+
+document.addEventListener('DOMContentLoaded', () => {
+
+  render();
+
+  setupForm();
+
+  loadProducts();
+
+});
+
+// ===================================
+// 17. MAKE FUNCTIONS AVAILABLE
+// ===================================
+
+window.products = products;
+window.add = add;
+window.buyNow = buyNow;
+window.qty = qty;
+window.openCart = openCart;
+window.closeCart = closeCart;
+window.order = order;
+window.closeModal = closeModal;
+window.toast = toast;
+
